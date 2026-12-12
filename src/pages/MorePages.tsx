@@ -520,8 +520,8 @@ function TextInput({ value, onChange }: { value: string; onChange: (v: string) =
   );
 }
 
-export function SettingsPage({ onBack }: { onBack: () => void }) {
-  const [active, setActive] = useState('General');
+export function SettingsPage({ onBack, initialSection }: { onBack: () => void; initialSection?: string }) {
+  const [active, setActive] = useState(initialSection ? 'General' : 'General');
   const [navQ, setNavQ] = useState('');
   const [wsName, setWsName] = useState('Locally inc.');
   const [wsUrl, setWsUrl] = useState('locally');

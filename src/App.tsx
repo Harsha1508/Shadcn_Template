@@ -14,6 +14,10 @@ import {
 } from './dialogs';
 import { Sidebar } from './components/Sidebar';
 import { PromoBanner } from './components/Chrome';
+import {
+  CommandPalette, HelpDrawer, InviteTeamWizard, KeyboardShortcutsDialog, QuickChatModal,
+} from './components/GlobalOverlays';
+import { AppUIProvider, useCreateAppUIState, type TaskDraft } from './uiContext';
 
 const TITLES: Record<string, string> = {
   '/': 'Ask Rune · Accordee',
@@ -49,18 +53,25 @@ export default function App() {
     appearance: 'light',
     accent: 'neutral',
     density: 'comfortable',
+    layout: 'classic',
   });
   const [themesOpen, setThemesOpen] = useState(false);
   const [addAgentOpen, setAddAgentOpen] = useState(false);
   const [newTaskOpen, setNewTaskOpen] = useState(false);
+  const [newTaskPreset, setNewTaskPreset] = useState<TaskDraft | null>(null);
   const [chat, setChat] = useState<ChatSession | null>(null);
+  const [quickChat, setQuickChat] = useState<{ agentId: string; prompt?: string } | null>(null);
   const [appName, setAppName] = useState<string | null>(null);
+  const [helpOpen, setHelpOpen] = useState(false);
+  const [cmdKOpen, setCmdKOpen] = useState(false);
+  const [inviteOpen, setInviteOpen] = useState(false);
+  const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
 
   const navigate = (path: string) => {
     setRoute(path);
     window.history.pushState({}, '', path);
-    const title = TITLES[path];
+    const title = TITLES[path] ?? (path.startsWith('/settings') ? 'Settings · Accordee' : undefined);
     if (title) document.title = title;
   };
 
@@ -87,6 +98,8 @@ export default function App() {
       root.dataset.density = theme.density;
     };
     applyTheme();
+    if (theme.layout === 'rail') setCollapsed(true);
+    else if (theme.layout === 'classic') setCollapsed(false);
     if (theme.appearance === 'system') {
       media.addEventListener('change', applyTheme);
       return () => media.removeEventListener('change', applyTheme);
@@ -99,11 +112,30 @@ export default function App() {
     return () => window.clearTimeout(timer);
   }, [toast]);
 
+  const uiValue = useCreateAppUIState({
+    route,
+    navigate,
+    setToast,
+    theme,
+    setThemeRaw: setTheme,
+    setThemesOpen,
+    setAddAgentOpen,
+    setNewTaskPreset,
+    setNewTaskOpen,
+    setAppName,
+    setChat,
+    setQuickChat,
+    setHelpOpen,
+    setCmdKOpen,
+    setInviteOpen,
+    setShortcutsOpen,
+  });
+
   const askRune = (
     <AskRunePage
       onOpenChat={setChat}
       onAddAgent={() => setAddAgentOpen(true)}
-      onNewTask={() => setNewTaskOpen(true)}
+      onNewTask={() => { setNewTaskPreset(null); setNewTaskOpen(true); }}
       onOpenApp={setAppName}
     />
   );
@@ -135,68 +167,86 @@ export default function App() {
 
   const page = pages[route] ?? askRune;
   const isSettings = route.startsWith('/settings');
+  const settingsSlug = isSettings ? route.replace(/^\/settings\/?/, '') || 'general' : 'general';
 
   return (
-    <div className="flex h-full w-full flex-col overflow-hidden bg-appBg">
-      <PromoBanner open={bannerOpen} onClose={() => setBannerOpen(false)} />
-      {isSettings ? (
-        <SettingsPage onBack={() => navigate('/')} />
-      ) : (
-        <div className="app-frame relative flex min-h-0 flex-1 bg-sidebarBg py-2 pr-2">
-          <Sidebar
-            route={route}
-            collapsed={collapsed}
-            onToggleCollapse={() => setCollapsed((c) => !c)}
-            onNavigate={navigate}
-            onThemes={() => setThemesOpen(true)}
-            onProfile={() => setToast('Signed in as Jane Moore')}
-          />
-          <main className="relative flex min-w-0 flex-1 flex-col overflow-hidden rounded-panel border border-border bg-appBg">
-            {page}
-            {chat && (
-              <ChatDrawer
-                session={chat}
-                onClose={() => setChat(null)}
-                onNewTask={() => setNewTaskOpen(true)}
-              />
-            )}
-          </main>
-        </div>
-      )}
+    <AppUIProvider value={uiValue}>
+      <div className="flex h-full w-full flex-col overflow-hidden bg-appBg">
+        <PromoBanner open={bannerOpen} onClose={() => setBannerOpen(false)} />
+        {isSettings ? (
+          <SettingsPage initialSection={settingsSlug} onBack={() => navigate('/')} />
+        ) : (
+          <div className="app-frame relative flex min-h-0 flex-1 bg-sidebarBg py-2 pr-2">
+            <Sidebar
+              route={route}
+              collapsed={collapsed}
+              onToggleCollapse={() => setCollapsed((c) => !c)}
+              onNavigate={navigate}
+              onThemes={() => setThemesOpen(true)}
+              onProfile={() => setToast('Signed in as Jane Moore')}
+            />
+            <main className="relative flex min-w-0 flex-1 flex-col overflow-hidden rounded-panel border border-border bg-appBg">
+              {page}
+              {chat && (
+                <ChatDrawer
+                  session={chat}
+                  onClose={() => setChat(null)}
+                  onNewTask={() => { setNewTaskPreset(null); setNewTaskOpen(true); }}
+                />
+              )}
+            </main>
+          </div>
+        )}
 
-      <ThemesDialog
-        open={themesOpen}
-        theme={theme}
-        onChange={(next) => setTheme((prev) => ({ ...prev, ...next }))}
-        onClose={() => setThemesOpen(false)}
-      />
-      <AddAgentDialog
-        open={addAgentOpen}
-        onClose={() => setAddAgentOpen(false)}
-        onCreated={(name) => {
-          setAddAgentOpen(false);
-          setToast(`Agent "${name}" created`);
-        }}
-      />
-      <NewTaskDialog
-        open={newTaskOpen}
-        onClose={() => setNewTaskOpen(false)}
-        onCreated={() => {
-          setNewTaskOpen(false);
-          setToast('Task created');
-        }}
-      />
-      <AppDetailDrawer appName={appName} onClose={() => setAppName(null)} />
+        <ThemesDialog
+          open={themesOpen}
+          theme={theme}
+          onChange={(next) => setTheme((prev) => ({ ...prev, ...next }))}
+          onClose={() => setThemesOpen(false)}
+        />
+        <AddAgentDialog
+          open={addAgentOpen}
+          onClose={() => setAddAgentOpen(false)}
+          onCreated={(agent) => {
+            uiValue.addCustomAgent({
+              id: agent.name.toLowerCase().replace(/[^a-z0-9]+/g, '-') + '-' + Date.now().toString(36),
+              name: agent.name,
+              role: agent.role,
+              colors: agent.colors,
+              model: agent.model,
+              tone: agent.tone,
+            });
+            setAddAgentOpen(false);
+            setToast(`Agent "${agent.name}" created`);
+          }}
+        />
+        <NewTaskDialog
+          open={newTaskOpen}
+          preset={newTaskPreset}
+          onClose={() => setNewTaskOpen(false)}
+          onCreated={(task) => {
+            uiValue.pushCreatedTask(task);
+            setNewTaskOpen(false);
+            setToast(`Task "${task.title}" added`);
+          }}
+        />
+        <AppDetailDrawer appName={appName} onClose={() => setAppName(null)} />
+        <CommandPalette open={cmdKOpen} onClose={() => setCmdKOpen(false)} />
+        <QuickChatModal state={quickChat} onClose={() => setQuickChat(null)} />
+        <HelpDrawer open={helpOpen} onClose={() => setHelpOpen(false)} />
+        <InviteTeamWizard open={inviteOpen} onClose={() => setInviteOpen(false)} />
+        <KeyboardShortcutsDialog open={shortcutsOpen} onClose={() => setShortcutsOpen(false)} />
 
-      {toast && (
-        <div
-          role="status"
-          className="fixed bottom-5 right-5 z-[60] flex items-center gap-2 rounded-lg bg-brand px-4 py-3 text-brandFg shadow-xl animate-[toast-in_.28s_cubic-bezier(.16,1,.3,1)_both]"
-        >
-          <Check className="size-4 shrink-0" />
-          <span className="text-label">{toast}</span>
-        </div>
-      )}
-    </div>
+        {toast && (
+          <div
+            role="status"
+            className="fixed bottom-5 right-5 z-[60] flex items-center gap-2 rounded-lg bg-brand px-4 py-3 text-brandFg shadow-xl animate-[toast-in_.28s_cubic-bezier(.16,1,.3,1)_both]"
+          >
+            <Check className="size-4 shrink-0" />
+            <span className="text-label">{toast}</span>
+          </div>
+        )}
+      </div>
+    </AppUIProvider>
   );
 }

@@ -1,17 +1,22 @@
 import { useEffect, useState, type Dispatch, type ReactNode, type SetStateAction } from 'react';
-import { Check, ChevronLeft, LayoutGrid, Star, X } from 'lucide-react';
+import {
+  ArrowUpRight, Check, ChevronLeft, LayoutGrid, SlidersHorizontal, Star, Workflow, X,
+} from 'lucide-react';
 import { AGENTS, APPS, CUSTOMER_NAMES } from './data';
 import { BorderBtn, GhostBtn } from './components/Chrome';
+import { SlideDrawer } from './components/Overlays';
 import { Petal } from './components/primitives';
 import { AppGlyph } from './pages/AskRune';
+import { useAppUI, type CreatedTaskPayload, type TaskDraft } from './uiContext';
 
 export type ThemeState = {
   appearance: 'light' | 'dark' | 'system';
   accent: string;
   density: 'comfortable' | 'compact';
+  layout?: 'classic' | 'rail';
 };
 
-const DEFAULT_THEME: ThemeState = { appearance: 'light', accent: 'neutral', density: 'comfortable' };
+const DEFAULT_THEME: ThemeState = { appearance: 'light', accent: 'neutral', density: 'comfortable', layout: 'classic' };
 
 /* Shared modal overlay: dim backdrop, click + Escape to close, lg-in card entrance */
 function Overlay({ open, onClose, cardClassName, backdrop = 'bg-black/30', children }: {
@@ -53,7 +58,7 @@ function CloseBtn({ onClick }: { onClick: () => void }) {
 }
 
 /* Agent flower — 8 ellipses rotated 45° apart in the palette colours */
-function Flower({ colors, size }: { colors: readonly string[]; size: number }) {
+export function Flower({ colors, size }: { colors: readonly string[]; size: number }) {
   return (
     <svg width={size} height={size} viewBox="0 0 16 16" aria-hidden="true" className="shrink-0">
       {colors.map((c, i) => (
@@ -63,9 +68,9 @@ function Flower({ colors, size }: { colors: readonly string[]; size: number }) {
   );
 }
 
-type ColourKey = 'rainbow' | 'pink' | 'mint' | 'blue' | 'purple' | 'orange' | 'green' | 'grey';
+export type ColourKey = 'rainbow' | 'pink' | 'mint' | 'blue' | 'purple' | 'orange' | 'green' | 'grey';
 
-const PALETTES: { key: ColourKey; label: string; colors: readonly string[] }[] = [
+export const PALETTES: { key: ColourKey; label: string; colors: readonly string[] }[] = [
   { key: 'rainbow', label: 'Rainbow', colors: AGENTS[0].colors },
   { key: 'pink', label: 'Pink', colors: AGENTS[1].colors },
   { key: 'mint', label: 'Mint', colors: AGENTS[2].colors },
@@ -196,7 +201,7 @@ export function ThemesDialog({ open, theme, onChange, onClose }: {
                 className={`flex size-7 items-center justify-center rounded-md ${selected ? 'ring-2 ring-textPrimary ring-offset-2 ring-offset-appBg' : ''} ${a.id === 'neutral' ? 'bg-black' : ''}`}
                 style={a.id === 'neutral' ? undefined : { background: a.color }}
               >
-                {a.id === 'neutral' && selected && <Check className="size-4 text-white" />}
+                {selected && <Check className="size-4 text-white" />}
               </span>
               <span className="mt-1.5 text-[11px] text-textMuted">{a.label}</span>
             </button>
@@ -233,6 +238,26 @@ export function ThemesDialog({ open, theme, onChange, onClose }: {
       <div className="mt-5 flex items-baseline gap-2">
         <span className="text-label font-medium text-textPrimary">Layout style</span>
         <span className="text-caption text-textMuted">Phones always use Classic.</span>
+      </div>
+      <div className="mt-2.5 flex gap-2">
+        {([
+          { id: 'classic' as const, label: 'Classic sidebar' },
+          { id: 'rail' as const, label: 'Compact rail' },
+        ]).map(l => {
+          const selected = (theme.layout ?? 'classic') === l.id;
+          return (
+            <button
+              key={l.id}
+              type="button"
+              onClick={() => onChange({ ...theme, layout: l.id })}
+              className={`inline-flex h-8 items-center rounded-md border px-3 text-caption ${
+                selected ? 'border-textPrimary bg-panelBg font-medium text-textPrimary' : 'border-border text-textSecondary hover:bg-panelBg'
+              }`}
+            >
+              {l.label}
+            </button>
+          );
+        })}
       </div>
 
       <div className="mt-6 flex items-center justify-between border-t border-border pt-4">
@@ -291,7 +316,9 @@ function ToggleSwitch({ on, onToggle, label }: { on: boolean; onToggle: () => vo
 }
 
 export function AddAgentDialog({ open, onClose, onCreated }: {
-  open: boolean; onClose: () => void; onCreated: (name: string) => void;
+  open: boolean;
+  onClose: () => void;
+  onCreated: (agent: { name: string; role: string; colors: readonly string[]; model: string; tone: string }) => void;
 }) {
   const [step, setStep] = useState(1);
   const [name, setName] = useState('');
@@ -323,16 +350,13 @@ export function AddAgentDialog({ open, onClose, onCreated }: {
     if (step < 5) {
       setStep(s => s + 1);
     } else {
-      onCreated(name.trim() || 'Untitled agent');
-      setStep(1);
-      setName('');
-      setRole('');
-      setColourKey('orange');
-      setModel('Auto');
-      setSkills([true, true, true, false, false, false, false, false]);
-      setContext([true, true, true, true]);
-      setTone('Friendly');
-      setInstructions('');
+      onCreated({
+        name: name.trim() || 'Untitled agent',
+        role: role.trim() || 'Custom assistant',
+        colors: active.colors,
+        model,
+        tone,
+      });
     }
   };
 
@@ -362,8 +386,8 @@ export function AddAgentDialog({ open, onClose, onCreated }: {
             </div>
           </div>
           <div className="relative z-10 mt-10 min-w-[180px] rounded-xl bg-white px-6 py-3.5 text-center shadow-[0_16px_40px_-16px_#00000030]">
-            <div className="text-label font-medium text-textPrimary">{name.trim() || 'Your agent'}</div>
-            <div className="mt-0.5 text-caption text-textMuted">{role.trim() || 'What it helps with'}</div>
+            <div className="text-label font-medium text-[#09090b]">{name.trim() || 'Your agent'}</div>
+            <div className="mt-0.5 text-caption text-[#71717a]">{role.trim() || 'What it helps with'}</div>
           </div>
         </div>
       </div>
@@ -511,7 +535,7 @@ export function AddAgentDialog({ open, onClose, onCreated }: {
               <textarea
                 value={instructions}
                 onChange={e => setInstructions(e.target.value)}
-                placeholder="Give your agent a name to create it"
+                placeholder="Any house rules, tone notes, or formatting preferences…"
                 aria-label="Instructions"
                 className="mt-1.5 h-28 w-full resize-none rounded-md border border-border bg-appBg p-3 text-label text-textPrimary outline-none placeholder:text-textMuted focus:border-textMuted/50"
               />
@@ -534,7 +558,7 @@ export function AddAgentDialog({ open, onClose, onCreated }: {
             type="button"
             disabled={continueDisabled}
             onClick={handleContinue}
-            className={`flex h-10 items-center justify-center rounded-lg px-6 ${step === 1 ? 'flex-1' : ''} text-label font-medium text-white ${continueDisabled ? 'cursor-not-allowed bg-sendIdle' : 'bg-brand hover:opacity-90'}`}
+            className={`flex h-10 items-center justify-center rounded-lg px-6 ${step === 1 ? 'flex-1' : ''} text-label font-medium ${continueDisabled ? 'cursor-not-allowed bg-sendIdle text-white' : 'bg-brand text-brandFg hover:opacity-90'}`}
           >
             {step === 5 ? 'Create agent' : 'Continue'}
           </button>
@@ -544,7 +568,7 @@ export function AddAgentDialog({ open, onClose, onCreated }: {
   );
 }
 
-/* ---------------- New Task dialog ---------------- */
+/* ---------------- New Task drawer (matches tasks_new.png) ---------------- */
 
 const LINKED_OPTIONS = [
   'Quarterly check-in',
@@ -554,46 +578,89 @@ const LINKED_OPTIONS = [
 ];
 
 const DUE_OPTIONS = ['Today', 'Tomorrow', 'In 3 days', 'Next week'];
+const DUE_DATES = ['2026-10-27', '2026-10-28', '2026-10-30', '2026-11-03'];
 
 const OWNERS = ['Jane Moore', 'Veronica Han', 'John Harry', 'Lily Sinh Katty'];
 
-const FIELD_LABEL = 'text-caption font-medium text-textSecondary';
-const FIELD_CONTROL = 'mt-1.5 h-control-lg w-full rounded-md border border-border bg-appBg px-3 text-label text-textPrimary outline-none focus:border-textMuted/50';
+const FIELD_LABEL = 'text-[11px] font-medium uppercase tracking-wide text-textMuted';
+const FIELD_CONTROL = 'mt-1.5 h-9 w-full rounded-md border border-border bg-appBg px-3 text-label text-textPrimary outline-none focus:border-textMuted/50';
 
-export function NewTaskDialog({ open, onClose, onCreated }: {
-  open: boolean; onClose: () => void; onCreated: () => void;
+export function NewTaskDialog({ open, preset, onClose, onCreated }: {
+  open: boolean;
+  preset?: TaskDraft | null;
+  onClose: () => void;
+  onCreated: (task: CreatedTaskPayload) => void;
 }) {
   const [title, setTitle] = useState('');
   const [company, setCompany] = useState('');
   const [linked, setLinked] = useState('');
-  const [dueIdx, setDueIdx] = useState(0);
+  const [dueIdx, setDueIdx] = useState(1);
+  const [dateVal, setDateVal] = useState(DUE_DATES[1]);
   const [owner, setOwner] = useState('Jane Moore');
 
   useEffect(() => {
     if (!open) return;
-    setTitle('');
-    setCompany('');
-    setLinked('');
-    setDueIdx(0);
+    setTitle(preset?.title ?? '');
+    setCompany(preset?.company ?? '');
+    setLinked(preset?.linked ?? '');
+    const di = preset?.dueIdx ?? 1;
+    setDueIdx(di);
+    setDateVal(DUE_DATES[di] ?? DUE_DATES[1]);
     setOwner('Jane Moore');
-  }, [open]);
+  }, [open, preset]);
 
   const canAdd = Boolean(title.trim() && company);
 
-  return (
-    <Overlay open={open} onClose={onClose} cardClassName="w-[560px] max-w-[94vw] rounded-2xl bg-appBg p-6 shadow-2xl">
-      <div className="flex items-start justify-between">
-        <h2 className="text-title font-medium text-textPrimary">New task</h2>
-        <CloseBtn onClick={onClose} />
-      </div>
+  const submit = () => {
+    if (!canAdd) return;
+    const dueLabel = DUE_OPTIONS[dueIdx] ?? dateVal;
+    onCreated({
+      title: title.trim(),
+      company,
+      linked: linked || company,
+      due: dueLabel,
+      dueTone: dueIdx === 0 ? 'orange' : 'grey',
+      owner,
+      group: dueIdx === 0 ? 'Today' : 'Upcoming',
+    });
+  };
 
-      <div className="mt-5 space-y-4">
+  return (
+    <SlideDrawer
+      open={open}
+      onClose={onClose}
+      title="New task"
+      icon={<SlidersHorizontal className="size-4" />}
+      widthClass="w-[440px]"
+      footer={
+        <>
+          <button
+            type="button"
+            onClick={onClose}
+            className="inline-flex h-control items-center rounded-md px-3 text-label text-textSecondary hover:bg-panelBg hover:text-textPrimary"
+          >
+            Cancel
+          </button>
+          <button
+            type="button"
+            disabled={!canAdd}
+            onClick={submit}
+            className={`inline-flex h-control items-center rounded-md px-3.5 text-label font-medium ${canAdd ? 'bg-brand text-brandFg hover:opacity-90' : 'cursor-not-allowed bg-sendIdle text-white'}`}
+          >
+            Add task
+          </button>
+        </>
+      }
+    >
+      <div className="space-y-5 p-5">
         <label htmlFor="task-title" className="block">
           <span className={FIELD_LABEL}>Task</span>
           <input
             id="task-title"
+            autoFocus
             value={title}
             onChange={e => setTitle(e.target.value)}
+            placeholder="e.g. Send renewal pricing"
             className={FIELD_CONTROL}
           />
         </label>
@@ -622,7 +689,7 @@ export function NewTaskDialog({ open, onClose, onCreated }: {
             disabled={!company}
             className={`${FIELD_CONTROL} disabled:cursor-not-allowed disabled:opacity-50`}
           >
-            <option value="" disabled>{company ? 'Choose one' : 'Pick a company first'}</option>
+            <option value="">{company ? 'Optional — choose a record' : 'Pick a company first'}</option>
             {LINKED_OPTIONS.map(o => (
               <option key={o} value={o}>{o}</option>
             ))}
@@ -631,19 +698,29 @@ export function NewTaskDialog({ open, onClose, onCreated }: {
 
         <div>
           <span className={FIELD_LABEL}>Due</span>
-          <div className="mt-1.5 flex rounded-md border border-border p-0.5">
+          <div className="mt-1.5 flex flex-wrap gap-1.5">
             {DUE_OPTIONS.map((d, i) => (
               <button
                 key={d}
                 type="button"
-                onClick={() => setDueIdx(i)}
+                onClick={() => { setDueIdx(i); setDateVal(DUE_DATES[i]); }}
                 aria-pressed={dueIdx === i}
-                className={`flex h-7 flex-1 items-center justify-center rounded-[5px] px-2.5 text-label ${dueIdx === i ? 'bg-panelBg font-medium text-textPrimary' : 'text-textSecondary hover:text-textPrimary'}`}
+                className={`inline-flex h-7 items-center rounded-md border px-2.5 text-caption transition-colors ${
+                  dueIdx === i
+                    ? 'border-brand bg-brand font-medium text-brandFg'
+                    : 'border-border bg-appBg text-textSecondary hover:bg-panelBg hover:text-textPrimary'
+                }`}
               >
                 {d}
               </button>
             ))}
           </div>
+          <input
+            type="date"
+            value={dateVal}
+            onChange={e => setDateVal(e.target.value)}
+            className={`${FIELD_CONTROL} mt-2`}
+          />
         </div>
 
         <label htmlFor="task-owner" className="block">
@@ -660,36 +737,11 @@ export function NewTaskDialog({ open, onClose, onCreated }: {
           </select>
         </label>
       </div>
-
-      <div className="mt-6 flex justify-end gap-2">
-        <button
-          type="button"
-          onClick={onClose}
-          className="inline-flex h-control items-center rounded-md border border-border px-3 text-label text-textPrimary hover:bg-panelBg"
-        >
-          Cancel
-        </button>
-        <button
-          type="button"
-          disabled={!canAdd}
-          onClick={() => {
-            onCreated();
-            setTitle('');
-            setCompany('');
-            setLinked('');
-            setDueIdx(0);
-            setOwner('Jane Moore');
-          }}
-          className={`inline-flex h-control items-center rounded-md px-3 text-label font-medium ${canAdd ? 'bg-brand text-brandFg hover:opacity-90' : 'cursor-not-allowed bg-sendIdle text-white'}`}
-        >
-          Add task
-        </button>
-      </div>
-    </Overlay>
+    </SlideDrawer>
   );
 }
 
-/* ---------------- App detail drawer ---------------- */
+/* ---------------- App detail drawer (all 4 tabs interactive) ---------------- */
 
 const STRIPE_PARAS = [
   'Enhance the efficiency of your Stripe integrations with AI-powered support integrated directly into our CRM through Stripe MCP (Model Context Protocol).',
@@ -704,6 +756,15 @@ const STRIPE_FEATURES: { lead: string; rest: string }[] = [
 ];
 
 export function AppDetailDrawer({ appName, onClose }: { appName: string | null; onClose: () => void }) {
+  const ui = useAppUI();
+  const [tab, setTab] = useState<'Overview' | 'Automation' | 'Configuration' | 'Resources'>('Overview');
+  const [autoSync, setAutoSync] = useState(true);
+  const [agentWrite, setAgentWrite] = useState(false);
+
+  useEffect(() => {
+    setTab('Overview');
+  }, [appName]);
+
   useEffect(() => {
     if (!appName) return;
     const handler = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); };
@@ -716,7 +777,8 @@ export function AppDetailDrawer({ appName, onClose }: { appName: string | null; 
   if (!app) return null;
 
   const isStripe = app.name === 'Stripe MCP';
-  const connected = Boolean(app.connected);
+  const connected = ui.connectedApps.has(app.name);
+  const isFav = ui.favoriteApps.has(app.name);
   const url = isStripe ? 'stripe.com/apps/mcp' : `${app.name.toLowerCase().replace(/[^a-z0-9]+/g, '')}.com/apps`;
   const tags = isStripe
     ? ['Accounting', 'Finance', 'Payment', 'Payout', 'Customer', 'Subscription']
@@ -733,100 +795,197 @@ export function AppDetailDrawer({ appName, onClose }: { appName: string | null; 
       ];
 
   return (
-    <div
-      className="fixed inset-y-0 right-0 z-40 flex w-[640px] max-w-full flex-col border-l border-border bg-appBg shadow-2xl"
-      style={{ animation: 'mv-from-right .28s cubic-bezier(.16,1,.3,1) both' }}
-    >
-      <header className="flex h-toolbar shrink-0 items-center gap-2 border-b border-border px-4">
-        <LayoutGrid className="size-4 shrink-0 text-textMuted" />
-        <span className="text-body text-textMuted">Applications</span>
-        <span className="text-textMuted">/</span>
-        <span className="truncate text-body font-medium text-textPrimary">{app.name}</span>
-        <div className="flex-1" />
-        <GhostBtn><Star className="size-4" /> Favorite</GhostBtn>
-        <span className="h-5 w-px bg-border" />
-        <GhostBtn><Petal agent="rune" size={12} /> Ask AI</GhostBtn>
-        <CloseBtn onClick={onClose} />
-      </header>
+    <>
+      <div className="fixed inset-0 z-30" onClick={onClose} />
+      <div
+        className="fixed inset-y-0 right-0 z-40 flex w-[640px] max-w-full flex-col border-l border-border bg-appBg shadow-2xl"
+        style={{ animation: 'mv-from-right .28s cubic-bezier(.16,1,.3,1) both' }}
+      >
+        <header className="flex h-toolbar shrink-0 items-center gap-2 border-b border-border px-4">
+          <LayoutGrid className="size-4 shrink-0 text-textMuted" />
+          <span className="text-body text-textMuted">Applications</span>
+          <span className="text-textMuted">/</span>
+          <span className="truncate text-body font-medium text-textPrimary">{app.name}</span>
+          <div className="flex-1" />
+          <GhostBtn onClick={() => ui.toggleFavoriteApp(app.name)}>
+            <Star className={`size-4 ${isFav ? 'fill-[#f79009] text-[#f79009]' : ''}`} /> Favorite
+          </GhostBtn>
+          <span className="h-5 w-px bg-border" />
+          <GhostBtn onClick={() => { onClose(); ui.openQuickChat('rune', `How can I use ${app.name} with my CRM data?`); }}>
+            <Petal agent="rune" size={12} /> Ask AI
+          </GhostBtn>
+          <CloseBtn onClick={onClose} />
+        </header>
 
-      <div className="nice-scroll min-h-0 flex-1 overflow-y-auto px-6 py-5">
-        <div className="flex items-start gap-3">
-          {app.icon ? (
-            <img src={app.icon} alt="" className="size-10 shrink-0 rounded-lg object-cover" />
-          ) : (
-            <span
-              className="flex size-10 shrink-0 items-center justify-center rounded-lg text-white"
-              style={{ background: `hsl(${app.hue} 65% 55%)` }}
-            >
-              <AppGlyph name={app.name} />
-            </span>
-          )}
-          <div className="min-w-0">
-            <h2 className="text-heading font-medium text-textPrimary">{app.name} on CRM</h2>
-            <p className="mt-0.5 truncate text-caption text-textMuted">{url}</p>
-          </div>
-          <div className="ml-auto shrink-0">
-            {connected ? (
-              <span className="flex h-6 items-center gap-1 rounded-md border border-border bg-panelBg px-2 text-caption text-textSecondary">
-                <Check className="size-3" /> Connected
-              </span>
+        <div className="nice-scroll min-h-0 flex-1 overflow-y-auto px-6 py-5">
+          <div className="flex items-start gap-3">
+            {app.icon ? (
+              <img src={app.icon} alt="" className="size-10 shrink-0 rounded-lg object-cover" />
             ) : (
-              <BorderBtn>Connect</BorderBtn>
+              <span
+                className="flex size-10 shrink-0 items-center justify-center rounded-lg text-white"
+                style={{ background: `hsl(${app.hue} 65% 55%)` }}
+              >
+                <AppGlyph name={app.name} />
+              </span>
             )}
+            <div className="min-w-0">
+              <h2 className="text-heading font-medium text-textPrimary">{app.name} on CRM</h2>
+              <p className="mt-0.5 truncate text-caption text-textMuted">{url}</p>
+            </div>
+            <div className="ml-auto shrink-0">
+              {connected ? (
+                <button
+                  type="button"
+                  onClick={() => ui.toggleConnectedApp(app.name)}
+                  className="flex h-7 items-center gap-1 rounded-md border border-border bg-panelBg px-2.5 text-caption font-medium text-textPrimary hover:bg-kbdBg"
+                >
+                  <Check className="size-3" /> Connected
+                </button>
+              ) : (
+                <BorderBtn onClick={() => ui.toggleConnectedApp(app.name)}>Connect</BorderBtn>
+              )}
+            </div>
           </div>
+
+          <div className="mt-4 flex flex-wrap gap-1.5">
+            {tags.map(t => (
+              <span key={t} className="flex h-6 items-center rounded-full border border-border px-2.5 text-caption text-textSecondary">
+                {t}
+              </span>
+            ))}
+          </div>
+
+          <div className="mt-5 flex gap-4 border-b border-border">
+            {(['Overview', 'Automation', 'Configuration', 'Resources'] as const).map(t => {
+              const active = tab === t;
+              return (
+                <button
+                  key={t}
+                  type="button"
+                  onClick={() => setTab(t)}
+                  className={`relative pb-2 text-label transition-colors ${
+                    active
+                      ? "font-medium text-textPrimary after:absolute after:inset-x-0 after:-bottom-px after:h-[2px] after:bg-brand after:content-['']"
+                      : 'text-textSecondary hover:text-textPrimary'
+                  }`}
+                >
+                  {t}
+                </button>
+              );
+            })}
+          </div>
+
+          {tab === 'Overview' && (
+            <>
+              <h3 className="mt-6 text-[11px] font-medium tracking-wide text-textMuted">DETAILS</h3>
+              <div className="mt-2 space-y-3 text-label leading-5 text-textSecondary">
+                {paras.map((p, i) => <p key={i}>{p}</p>)}
+              </div>
+
+              <h3 className="mt-7 text-[11px] font-medium tracking-wide text-textMuted">FEATURES</h3>
+              <div className="mt-2 space-y-3.5">
+                {features.map(f => (
+                  <div key={f.lead} className="text-label leading-5">
+                    <span className="font-medium text-textPrimary">{f.lead}</span>{' '}
+                    <span className="text-textSecondary">{f.rest}</span>
+                  </div>
+                ))}
+              </div>
+            </>
+          )}
+
+          {tab === 'Automation' && (
+            <div className="mt-5 space-y-3">
+              <div className="text-caption text-textMuted">Ready-made workflow triggers & actions using {app.name}.</div>
+              {[
+                { title: `Sync new ${app.name} events to Inbox`, desc: 'Posts alerts to team Inbox and updates customer timeline.' },
+                { title: `Notify ${app.name} when a contract renews`, desc: 'Sends renewal amount, seat count and owner automatically.' },
+                { title: `Let Rune query ${app.name} live`, desc: 'Agents can look up recent activity during chat or meeting prep.' },
+              ].map(w => (
+                <div key={w.title} className="flex items-center gap-3 rounded-xl border border-border p-3.5">
+                  <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-panelBg text-textMuted">
+                    <Workflow className="size-4" />
+                  </span>
+                  <div className="min-w-0 flex-1">
+                    <div className="text-label font-medium text-textPrimary">{w.title}</div>
+                    <div className="mt-0.5 text-caption text-textMuted">{w.desc}</div>
+                  </div>
+                  <BorderBtn onClick={() => ui.toast(`Enabled automation: ${w.title}`)}>Use</BorderBtn>
+                </div>
+              ))}
+            </div>
+          )}
+
+          {tab === 'Configuration' && (
+            <div className="mt-5 divide-y divide-border rounded-xl border border-border">
+              <div className="flex items-center justify-between gap-4 p-4">
+                <div>
+                  <div className="text-label font-medium text-textPrimary">Real-time background sync</div>
+                  <div className="mt-0.5 text-caption text-textMuted">Keep records updated every 5 minutes automatically.</div>
+                </div>
+                <ToggleSwitch on={autoSync} onToggle={() => setAutoSync(v => !v)} label="Background sync" />
+              </div>
+              <div className="flex items-center justify-between gap-4 p-4">
+                <div>
+                  <div className="text-label font-medium text-textPrimary">Allow AI agents to execute actions</div>
+                  <div className="mt-0.5 text-caption text-textMuted">Agents ask for confirmation before writing external changes.</div>
+                </div>
+                <ToggleSwitch on={agentWrite} onToggle={() => setAgentWrite(v => !v)} label="Agent actions" />
+              </div>
+              <div className="flex items-center justify-between gap-4 p-4">
+                <div>
+                  <div className="text-label font-medium text-textPrimary">Workspace endpoint</div>
+                  <div className="mt-0.5 font-mono text-caption text-textMuted">https://{url}/v2/webhook</div>
+                </div>
+                <BorderBtn onClick={() => ui.toast('Webhook URL copied')}>Copy</BorderBtn>
+              </div>
+            </div>
+          )}
+
+          {tab === 'Resources' && (
+            <div className="mt-5 divide-y divide-border rounded-xl border border-border">
+              {[
+                `${app.name} setup guide`,
+                'Permissions & security whitepaper',
+                'MCP tool schema reference',
+                'Troubleshooting connection issues',
+              ].map(doc => (
+                <button
+                  key={doc}
+                  type="button"
+                  onClick={() => ui.toast(`Opened ${doc}`)}
+                  className="flex h-11 w-full items-center justify-between px-4 text-label text-textPrimary hover:bg-panelBg"
+                >
+                  <span>{doc}</span>
+                  <ArrowUpRight className="size-4 text-textMuted" />
+                </button>
+              ))}
+            </div>
+          )}
         </div>
 
-        <div className="mt-4 flex flex-wrap gap-1.5">
-          {tags.map(t => (
-            <span key={t} className="flex h-6 items-center rounded-full border border-border px-2.5 text-caption text-textSecondary">
-              {t}
-            </span>
-          ))}
-        </div>
-
-        <div className="mt-5 flex gap-4 border-b border-border">
+        <footer className="flex shrink-0 items-center gap-2 border-t border-border p-4">
+          <span className="text-caption text-textMuted">Connected apps can be disconnected in Settings → App Library.</span>
+          <div className="flex-1" />
+          <BorderBtn onClick={() => { onClose(); ui.openQuickChat('rune', `Explain what ${app.name} unlocks for our team`); }}>
+            <Petal agent="rune" size={12} /> Ask AI
+          </BorderBtn>
           <button
             type="button"
-            className="relative pb-2 text-label font-medium text-textPrimary after:absolute after:inset-x-0 after:-bottom-px after:h-[2px] after:content-[''] after:bg-brand"
+            onClick={() => {
+              if (connected) {
+                ui.toast(`Opened ${app.name} dashboard`);
+              } else {
+                ui.toggleConnectedApp(app.name);
+              }
+            }}
+            className="inline-flex h-control items-center rounded-md bg-brand px-3 text-label font-medium text-brandFg hover:opacity-90"
           >
-            Overview
+            {connected ? 'Open app' : 'Connect'}
           </button>
-          {['Automation', 'Configuration', 'Resources'].map(t => (
-            <button key={t} type="button" className="pb-2 text-label text-textSecondary hover:text-textPrimary">
-              {t}
-            </button>
-          ))}
-        </div>
-
-        <h3 className="mt-6 text-[11px] font-medium tracking-wide text-textMuted">DETAILS</h3>
-        <div className="mt-2 space-y-3 text-label leading-5 text-textSecondary">
-          {paras.map((p, i) => (
-            <p key={i}>{p}</p>
-          ))}
-        </div>
-
-        <h3 className="mt-7 text-[11px] font-medium tracking-wide text-textMuted">FEATURES</h3>
-        <div className="mt-2 space-y-3.5">
-          {features.map(f => (
-            <div key={f.lead} className="text-label leading-5">
-              <span className="font-medium text-textPrimary">{f.lead}</span>{' '}
-              <span className="text-textSecondary">{f.rest}</span>
-            </div>
-          ))}
-        </div>
+        </footer>
       </div>
-
-      <footer className="flex shrink-0 items-center gap-2 border-t border-border p-4">
-        <span className="text-caption text-textMuted">Connected apps can be disconnected in Settings → App Library.</span>
-        <div className="flex-1" />
-        <BorderBtn><Petal agent="rune" size={12} /> Ask AI</BorderBtn>
-        <button
-          type="button"
-          className="inline-flex h-control items-center rounded-md bg-brand px-3 text-label font-medium text-brandFg hover:opacity-90"
-        >
-          {connected ? 'Open app' : 'Connect'}
-        </button>
-      </footer>
-    </div>
+    </>
   );
 }
