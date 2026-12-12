@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   ArrowDownToLine, ArrowRight, BadgeCheck, CalendarDays, ChevronDown, CircleHelp,
   Search, SquareKanban, Table2, Trash2, X,
@@ -325,6 +325,13 @@ export function CrmTable({
   const [selectedRows, setSelectedRows] = useState<Set<number>>(new Set());
   const [calcs, setCalcs] = useState<Record<number, CalcMode>>({});
   const [openCalcCol, setOpenCalcCol] = useState<number | null>(null);
+
+  useEffect(() => {
+    if (openCalcCol === null) return;
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') setOpenCalcCol(null); };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [openCalcCol]);
 
   const count = rowsData ? rowsData.length : rowCount;
   const allSelected = count > 0 && selectedRows.size >= count;

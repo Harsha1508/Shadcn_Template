@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   ArrowLeftRight, ArrowRight, Bell, Check, ChevronsUpDown, CircleEllipsis, CircleHelp,
   FileSignature, FileText, Files, Inbox, Keyboard, LayoutGrid, LifeBuoy, LogOut, Mail,
@@ -136,6 +136,19 @@ export function Sidebar({ route, collapsed, onToggleCollapse, onNavigate, onThem
   const [newWsOpen, setNewWsOpen] = useState(false);
   const [newWsName, setNewWsName] = useState('');
   const [signOutOpen, setSignOutOpen] = useState(false);
+
+  useEffect(() => {
+    if (!wsOpen && !moreOpen && !profileOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setWsOpen(false);
+        setMoreOpen(false);
+        setProfileOpen(false);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [wsOpen, moreOpen, profileOpen]);
 
   const visible = (arr: NavItemDef[]) => arr.filter(i => !ui.sidebarHidden.has(i.id));
   const w = collapsed ? 60 : 204;

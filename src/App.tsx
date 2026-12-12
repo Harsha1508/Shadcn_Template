@@ -46,7 +46,14 @@ const TITLES: Record<string, string> = {
 };
 
 export default function App() {
-  const [route, setRoute] = useState(() => window.location.pathname || '/');
+  const [route, setRoute] = useState(() => {
+    if (window.location.pathname && window.location.pathname !== '/') return window.location.pathname;
+    try {
+      const saved = window.localStorage.getItem('accordee.startPage');
+      if (saved && saved.startsWith('/')) return saved;
+    } catch { /* ignore */ }
+    return '/';
+  });
   const [collapsed, setCollapsed] = useState(false);
   const [bannerOpen, setBannerOpen] = useState(true);
   const [theme, setTheme] = useState<ThemeState>({
